@@ -1,3 +1,31 @@
+# Carousel Studio Foundation
+
+Fast-MVP foundation for a Canva-style carousel editor using Next.js, IMG.LY CE.SDK, and OpenAI.
+
+## Setup
+
+1. Install dependencies:
+   - `npm install`
+2. Copy envs:
+   - `cp .env.example .env.local`
+3. Add your CE.SDK and OpenAI keys in `.env.local`.
+4. Start development:
+   - `npm run dev`
+
+## Routes
+
+- `/` -> landing page
+- `/studio` -> CE.SDK studio shell
+- `/api/ai/copy` -> copy variants generation
+- `/api/ai/layout` -> layout suggestions
+- `/api/ai/theme` -> theme suggestions
+- `/api/export?format=json` -> MVP metadata export
+
+## Notes
+
+- AI endpoints use `gpt-4.1-mini` with simple per-minute in-memory rate limits.
+- Draft state is stored locally in browser localStorage.
+- This repository is phase-1 scaffolding and intended to be extended with auth + cloud persistence later.
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started
