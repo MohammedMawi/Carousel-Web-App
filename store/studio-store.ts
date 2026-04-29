@@ -18,7 +18,7 @@ type StudioStoreState = {
 
 export const useStudioStore = create<StudioStoreState>((set) => ({
   prompt: "Build a bold LinkedIn carousel about productivity for founders.",
-  selectedTemplateId: "starter-bold",
+  selectedTemplateId: "template-red-peach-pink",
   generatedCopy: [],
   generatedTheme: null,
   setPrompt: (prompt) => set({ prompt }),

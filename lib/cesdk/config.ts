@@ -1,7 +1,8 @@
 import type { Configuration } from "@cesdk/cesdk-js";
 
-export function getCesdkConfig() {
-  const config: Configuration = {
+// Base config reusable for non-React init paths or future server-side use.
+export function getCesdkConfig(): Configuration {
+  return {
     userId: "carousel-local-user",
     license: process.env.NEXT_PUBLIC_CESDK_LICENSE,
     ui: {
@@ -17,6 +18,4 @@ export function getCesdkConfig() {
       },
     },
   };
-
-  return config;
 }
