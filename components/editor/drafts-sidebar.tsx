@@ -87,21 +87,21 @@ export function DraftsSidebar({
       <button
         type="button"
         onClick={onClose}
-        className={`absolute inset-0 bg-black/20 transition ${isOpen ? "opacity-100" : "opacity-0"}`}
+        className={`absolute inset-0 bg-[#2e1065]/30 backdrop-blur-[1px] transition ${isOpen ? "opacity-100" : "opacity-0"}`}
         aria-label="Close drafts sidebar"
       />
 
       <aside
-        className={`absolute right-0 top-0 h-full w-full max-w-md border-l border-zinc-200 bg-white p-4 shadow-xl transition-transform duration-200 ${
+        className={`absolute right-0 top-0 h-full w-full max-w-md border-l border-[var(--cs-border)] bg-[var(--cs-surface)] p-4 shadow-[0_18px_48px_rgba(76,29,149,0.2)] transition-transform duration-200 ${
           isOpen ? "translate-x-0" : "translate-x-full"
         }`}
       >
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-zinc-900">Load Drafts</h2>
+          <h2 className="text-lg font-semibold text-[var(--cs-text)]">Load Drafts</h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-zinc-200 px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
+            className="rounded-lg border border-[var(--cs-border)] px-2 py-1 text-xs font-medium text-[var(--cs-muted)] hover:bg-[var(--cs-surface-soft)]"
           >
             Close
           </button>
@@ -111,7 +111,7 @@ export function DraftsSidebar({
           <button
             type="button"
             onClick={onSaveNew}
-            className="rounded-xl bg-[#7c3aed] px-3 py-2 text-xs font-semibold text-white hover:opacity-95"
+            className="rounded-xl bg-gradient-to-r from-[var(--cs-primary)] to-[var(--cs-primary-strong)] px-3 py-2 text-xs font-semibold text-white shadow-[0_10px_20px_rgba(124,58,237,0.28)] hover:brightness-105"
           >
             Save as New
           </button>
@@ -119,7 +119,7 @@ export function DraftsSidebar({
 
         <div className="h-[calc(100%-98px)] space-y-2 overflow-y-auto pr-1">
           {drafts.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-zinc-300 p-3 text-sm text-zinc-500">
+            <p className="rounded-xl border border-dashed border-[var(--cs-border)] bg-[var(--cs-surface-soft)] p-3 text-sm text-[var(--cs-muted)]">
               No saved drafts yet. Save one to build your history.
             </p>
           ) : (
@@ -132,14 +132,16 @@ export function DraftsSidebar({
                 <div
                   key={draft.id}
                   className={`rounded-xl border p-3 ${
-                    isActive ? "border-[#7c3aed] bg-violet-50/40" : "border-zinc-200 bg-white"
+                    isActive
+                      ? "border-[var(--cs-primary)] bg-[var(--cs-primary-soft)]/55"
+                      : "border-[var(--cs-border)] bg-white"
                   }`}
                 >
                   <div className="mb-2 flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="line-clamp-1 text-sm font-semibold text-zinc-900">{draft.title}</p>
-                      <p className="text-xs text-zinc-500">Updated {formatUpdatedAt(draft.updatedAt)}</p>
-                      <p className="mt-1 text-xs text-zinc-500">
+                      <p className="line-clamp-1 text-sm font-semibold text-[var(--cs-text)]">{draft.title}</p>
+                      <p className="text-xs text-[var(--cs-muted)]">Updated {formatUpdatedAt(draft.updatedAt)}</p>
+                      <p className="mt-1 text-xs text-[var(--cs-muted)]">
                         {draft.slides.length} slides · {templateTitle}
                       </p>
                     </div>
@@ -150,12 +152,12 @@ export function DraftsSidebar({
                         onClick={() =>
                           setOpenMenuDraftId((current) => (current === draft.id ? null : draft.id))
                         }
-                        className="rounded-md border border-zinc-200 px-2 py-1 text-sm leading-none text-zinc-600 hover:bg-zinc-50"
+                        className="rounded-md border border-[var(--cs-border)] px-2 py-1 text-sm leading-none text-[var(--cs-muted)] hover:bg-[var(--cs-surface-soft)]"
                       >
                         ⋮
                       </button>
                       {openMenuDraftId === draft.id && (
-                        <div className="absolute right-0 top-8 z-20 min-w-[180px] rounded-lg border border-zinc-200 bg-white p-1 shadow-lg">
+                        <div className="absolute right-0 top-8 z-20 min-w-[180px] rounded-lg border border-[var(--cs-border)] bg-white p-1 shadow-lg">
                           <button
                             type="button"
                             onClick={() => {
@@ -164,7 +166,7 @@ export function DraftsSidebar({
                               if (!nextTitle) return;
                               onRename(draft.id, nextTitle);
                             }}
-                            className="block w-full rounded-md px-2 py-1.5 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                            className="block w-full rounded-md px-2 py-1.5 text-left text-xs font-medium text-[var(--cs-text)] hover:bg-[var(--cs-surface-soft)]"
                           >
                             Rename
                           </button>
@@ -178,7 +180,7 @@ export function DraftsSidebar({
                                 draftTitle: draft.title,
                               });
                             }}
-                            className="block w-full rounded-md px-2 py-1.5 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                            className="block w-full rounded-md px-2 py-1.5 text-left text-xs font-medium text-[var(--cs-text)] hover:bg-[var(--cs-surface-soft)]"
                           >
                             Overwrite from Canvas
                           </button>
@@ -204,7 +206,7 @@ export function DraftsSidebar({
                     <button
                       type="button"
                       onClick={() => onLoad(draft.id)}
-                      className="rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                      className="rounded-lg border border-[var(--cs-border)] bg-white px-2 py-1 text-xs font-semibold text-[var(--cs-text)] hover:bg-[var(--cs-surface-soft)]"
                     >
                       Load
                     </button>
@@ -216,14 +218,14 @@ export function DraftsSidebar({
         </div>
         {confirmState && confirmCopy && (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/25 p-4">
-            <div className="w-full max-w-sm rounded-xl border border-zinc-200 bg-white p-4 shadow-xl">
-              <h3 className="text-sm font-semibold text-zinc-900">{confirmCopy.title}</h3>
-              <p className="mt-1 text-xs text-zinc-600">{confirmCopy.description}</p>
+            <div className="w-full max-w-sm rounded-xl border border-[var(--cs-border)] bg-white p-4 shadow-xl">
+              <h3 className="text-sm font-semibold text-[var(--cs-text)]">{confirmCopy.title}</h3>
+              <p className="mt-1 text-xs text-[var(--cs-muted)]">{confirmCopy.description}</p>
               <div className="mt-4 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setConfirmState(null)}
-                  className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+                  className="rounded-lg border border-[var(--cs-border)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--cs-text)] hover:bg-[var(--cs-surface-soft)]"
                 >
                   Cancel
                 </button>

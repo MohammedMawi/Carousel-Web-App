@@ -2,7 +2,7 @@
 
 import { useMutation } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DraftsSidebar } from "@/components/editor/drafts-sidebar";
 import { ThemeCarousel } from "@/components/editor/theme-carousel";
 import {
@@ -14,7 +14,7 @@ import {
   saveDraftAsNew,
   type DraftSnapshot,
 } from "@/lib/drafts/storage";
-import { SLIDE_LAYOUT_IDS, type SlideLayoutId } from "@/lib/layouts/slide-layouts";
+import { IMAGE_SLIDE_LAYOUT_IDS, SLIDE_LAYOUT_IDS, type SlideLayoutId } from "@/lib/layouts/slide-layouts";
 import { getCustomThemes, saveCustomThemes } from "@/lib/templates/custom-themes";
 import { STARTER_TEMPLATES, type StarterTemplate } from "@/lib/templates/starter-template";
 import { useStudioStore } from "@/store/studio-store";
@@ -38,6 +38,18 @@ type GeneratedSlide = {
   header: string;
   body: string;
   layoutTemplateId: SlideLayoutId;
+};
+
+type SelectedImageTarget = {
+  blockId: number;
+  slideIndex: number;
+  slotIndex: number;
+};
+
+type ReplaceImageRequest = {
+  requestId: number;
+  blockId: number;
+  imageUri: string;
 };
 
 const FONT_OPTIONS = ["Fraunces", "Canva Sans", "Inter", "Poppins", "DM Sans", "Merriweather"];
@@ -90,6 +102,14 @@ function extractTopicSeed(prompt: string) {
   return cleaned.length ? cleaned : "Your Topic";
 }
 
+function applyCycledImageLayouts(slides: GeneratedSlide[]): GeneratedSlide[] {
+  if (!IMAGE_SLIDE_LAYOUT_IDS.length) return slides;
+  return slides.map((slide, index) => ({
+    ...slide,
+    layoutTemplateId: IMAGE_SLIDE_LAYOUT_IDS[index % IMAGE_SLIDE_LAYOUT_IDS.length],
+  }));
+}
+
 export function StudioShell() {
   const [slides, setSlides] = useState<GeneratedSlide[]>([]);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
@@ -99,6 +119,7 @@ export function StudioShell() {
   const [customTemplates, setCustomTemplates] = useState<StarterTemplate[]>([]);
   const [isEditingTheme, setIsEditingTheme] = useState(false);
   const [isCreatingTheme, setIsCreatingTheme] = useState(false);
+  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [themeDraft, setThemeDraft] = useState<ThemeDraft | null>(null);
   const [activeColorPicker, setActiveColorPicker] = useState<0 | 1 | 2 | null>(null);
   const [isNativeColorPickerOpen, setIsNativeColorPickerOpen] = useState(false);
@@ -108,6 +129,12 @@ export function StudioShell() {
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sidebarMode, setSidebarMode] = useState<"studio" | "imageLibrary">("studio");
+  const [imageLibrary, setImageLibrary] = useState<string[]>([]);
+  const [uploadedImageLibrary, setUploadedImageLibrary] = useState<string[]>([]);
+  const [selectedImageTarget, setSelectedImageTarget] = useState<SelectedImageTarget | null>(null);
+  const [replaceImageRequest, setReplaceImageRequest] = useState<ReplaceImageRequest | null>(null);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
   const customColorInputRef = useRef<HTMLInputElement | null>(null);
   const nativeColorPickerTimeoutRef = useRef<number | null>(null);
   const nativePendingColorRef = useRef<string | null>(null);
@@ -119,9 +146,38 @@ export function StudioShell() {
     setTemplateId,
   } = useStudioStore();
 
+  const refreshImageLibrary = useCallback(async () => {
+    try {
+      const response = await fetch("/api/images");
+      if (!response.ok) return;
+      const payload = (await response.json()) as { images?: unknown; uploadedImages?: unknown };
+      if (!Array.isArray(payload.images)) return;
+      const nextImages = payload.images.filter((value): value is string => typeof value === "string");
+      const nextUploadedImages = Array.isArray(payload.uploadedImages)
+        ? payload.uploadedImages.filter((value): value is string => typeof value === "string")
+        : [];
+      setImageLibrary(nextImages);
+      setUploadedImageLibrary(nextUploadedImages);
+    } catch {
+      // Keep the current library if fetching fails.
+    }
+  }, []);
+
   useEffect(() => {
     setCustomTemplates(getCustomThemes());
   }, []);
+
+  useEffect(() => {
+    void refreshImageLibrary();
+  }, [refreshImageLibrary]);
+
+  useEffect(() => {
+    if (selectedImageTarget) {
+      setSidebarMode("imageLibrary");
+      return;
+    }
+    setSidebarMode("studio");
+  }, [selectedImageTarget]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -203,8 +259,9 @@ export function StudioShell() {
         };
       }
 
-      setSlides(createdSlides);
-      setActiveSlideIndex(Math.max(createdSlides.length - 1, 0));
+      const cycledSlides = applyCycledImageLayouts(createdSlides);
+      setSlides(cycledSlides);
+      setActiveSlideIndex(Math.max(cycledSlides.length - 1, 0));
       setError(null);
     },
     onError: (err) => setError((err as Error).message),
@@ -218,25 +275,48 @@ export function StudioShell() {
     () => allTemplates.find((item) => item.id === selectedTemplateId) ?? null,
     [allTemplates, selectedTemplateId],
   );
-  const isSelectedCustomTheme = useMemo(
-    () => customTemplates.some((template) => template.id === selectedTemplateId),
-    [customTemplates, selectedTemplateId],
+  const editingTemplate = useMemo(
+    () => allTemplates.find((item) => item.id === editingTemplateId) ?? null,
+    [allTemplates, editingTemplateId],
   );
+  const isEditingCustomTheme = useMemo(
+    () => customTemplates.some((template) => template.id === editingTemplateId),
+    [customTemplates, editingTemplateId],
+  );
+  const draftHeadingFont = themeDraft?.headingFont;
+  const draftBodyFont = themeDraft?.bodyFont;
+  const canvasTemplate = useMemo(() => {
+    if (!selectedTemplate) return null;
+    if (!isEditingTheme || !draftHeadingFont || !draftBodyFont) return selectedTemplate;
+    if (editingTemplateId !== selectedTemplateId) return selectedTemplate;
+    const fontsChanged =
+      draftHeadingFont !== (selectedTemplate.scene.headingFont ?? "Fraunces") ||
+      draftBodyFont !== (selectedTemplate.scene.bodyFont ?? "Canva Sans");
+    if (!fontsChanged) return selectedTemplate;
+    return {
+      ...selectedTemplate,
+      scene: {
+        ...selectedTemplate.scene,
+        headingFont: draftHeadingFont,
+        bodyFont: draftBodyFont,
+      },
+    };
+  }, [draftBodyFont, draftHeadingFont, editingTemplateId, isEditingTheme, selectedTemplate, selectedTemplateId]);
 
   useEffect(() => {
-    if (!selectedTemplate) return;
+    if (!editingTemplate) return;
     setThemeDraft({
-      title: selectedTemplate.title,
+      title: editingTemplate.title,
       colors: [
-        selectedTemplate.scene.colors[0],
-        selectedTemplate.scene.colors[1],
-        selectedTemplate.scene.colors[2],
+        editingTemplate.scene.colors[0],
+        editingTemplate.scene.colors[1],
+        editingTemplate.scene.colors[2],
       ],
-      headingFont: selectedTemplate.scene.headingFont ?? "Fraunces",
-      bodyFont: selectedTemplate.scene.bodyFont ?? "Canva Sans",
+      headingFont: editingTemplate.scene.headingFont ?? "Fraunces",
+      bodyFont: editingTemplate.scene.bodyFont ?? "Canva Sans",
     });
     setActiveColorPicker(null);
-  }, [selectedTemplateId, selectedTemplate]);
+  }, [editingTemplateId, editingTemplate]);
 
   const commitNativeColor = useCallback(() => {
     const next = nativePendingColorRef.current;
@@ -323,12 +403,12 @@ export function StudioShell() {
   };
 
   const saveTheme = () => {
-    if (!selectedTemplate || !themeDraft) return;
+    if (!editingTemplate || !themeDraft) return;
     const themeTitle = themeDraft.title.trim() || "Custom Theme";
 
-    if (isSelectedCustomTheme && !isCreatingTheme) {
+    if (isEditingCustomTheme && !isCreatingTheme) {
       const nextCustomThemes = customTemplates.map((theme) =>
-        theme.id === selectedTemplate.id
+        theme.id === editingTemplate.id
           ? {
               ...theme,
               title: themeTitle.slice(0, 64),
@@ -347,12 +427,12 @@ export function StudioShell() {
       setStatus("Custom theme updated.");
     } else {
       const nextTheme: StarterTemplate = {
-        ...selectedTemplate,
+        ...editingTemplate,
         id: `custom-theme-${Date.now()}`,
         title: themeTitle.slice(0, 64),
-        description: `Custom theme based on ${selectedTemplate.title}.`,
+        description: `Custom theme based on ${editingTemplate.title}.`,
         scene: {
-          ...selectedTemplate.scene,
+          ...editingTemplate.scene,
           colors: themeDraft.colors,
           headingFont: themeDraft.headingFont,
           bodyFont: themeDraft.bodyFont,
@@ -368,28 +448,25 @@ export function StudioShell() {
     setError(null);
     setIsEditingTheme(false);
     setIsCreatingTheme(false);
+    setEditingTemplateId(null);
   };
 
-  const deleteSelectedTheme = () => {
-    if (!isSelectedCustomTheme) return;
+  const deleteEditingTheme = () => {
+    if (!isEditingCustomTheme || !editingTemplateId) return;
     const confirmed = window.confirm("Delete this custom theme? This action cannot be undone.");
     if (!confirmed) return;
 
-    const nextCustomThemes = customTemplates.filter((theme) => theme.id !== selectedTemplateId);
+    const nextCustomThemes = customTemplates.filter((theme) => theme.id !== editingTemplateId);
     setCustomTemplates(nextCustomThemes);
     saveCustomThemes(nextCustomThemes);
-    setTemplateId(STARTER_TEMPLATES[0].id);
+    if (selectedTemplateId === editingTemplateId) {
+      setTemplateId(STARTER_TEMPLATES[0].id);
+    }
     setIsEditingTheme(false);
+    setEditingTemplateId(null);
     setStatus("Custom theme deleted.");
     setError(null);
   };
-
-  const persistSwatches = useCallback((swatches: string[]) => {
-    setThemeSwatches(swatches);
-    if (typeof window !== "undefined") {
-      localStorage.setItem(THEME_SWATCHES_KEY, JSON.stringify(swatches));
-    }
-  }, []);
 
   const applyColorToActiveSlot = useCallback((hexColor: string) => {
     if (activeColorPicker === null) return;
@@ -453,8 +530,9 @@ export function StudioShell() {
         layoutTemplateId: nextLayoutId,
       };
     });
-    setSlides(normalizedSlides);
-    const nextSlideCount = normalizedSlides.length;
+    const cycledSlides = applyCycledImageLayouts(normalizedSlides);
+    setSlides(cycledSlides);
+    const nextSlideCount = cycledSlides.length;
     const clampedIndex = Math.min(Math.max(draft.activeSlideIndex ?? 0, 0), Math.max(nextSlideCount - 1, 0));
     setActiveSlideIndex(clampedIndex);
     setSocialHandle(draft.socialHandle ?? "");
@@ -515,6 +593,63 @@ export function StudioShell() {
     setError(null);
   };
 
+  const applyImageToSelection = useCallback((imageUri: string) => {
+    if (!selectedImageTarget) return;
+    setReplaceImageRequest({
+      requestId: Date.now(),
+      blockId: selectedImageTarget.blockId,
+      imageUri,
+    });
+    setStatus("Image updated.");
+    setError(null);
+  }, [selectedImageTarget]);
+
+  const uploadLibraryImages = useCallback(
+    async (event: ChangeEvent<HTMLInputElement>) => {
+      const files = Array.from(event.target.files ?? []);
+      if (!files.length) return;
+      setIsUploadingImage(true);
+      try {
+        for (const file of files) {
+          const formData = new FormData();
+          formData.append("file", file);
+          await fetch("/api/images", {
+            method: "POST",
+            body: formData,
+          });
+        }
+        await refreshImageLibrary();
+        setStatus("Image upload complete.");
+        setError(null);
+      } catch {
+        setError("Image upload failed.");
+        setStatus(null);
+      } finally {
+        setIsUploadingImage(false);
+        event.target.value = "";
+      }
+    },
+    [refreshImageLibrary],
+  );
+
+  const deleteUploadedImage = useCallback(
+    async (imageUri: string) => {
+      try {
+        const response = await fetch(`/api/images?path=${encodeURIComponent(imageUri)}`, {
+          method: "DELETE",
+        });
+        if (!response.ok) throw new Error("Delete failed");
+        await refreshImageLibrary();
+        setStatus("Uploaded image deleted.");
+        setError(null);
+      } catch {
+        setError("Could not delete image.");
+        setStatus(null);
+      }
+    },
+    [refreshImageLibrary],
+  );
+
   const goPrevious = () => {
     if (!slideCount) return;
     setActiveSlideIndex((value) => Math.max(value - 1, 0));
@@ -526,160 +661,221 @@ export function StudioShell() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f5f5f7] px-3 py-4 md:px-5">
+    <div className="min-h-screen px-3 py-4 md:px-5">
       <div className="grid gap-4 xl:grid-cols-[320px_1fr]">
-        <aside className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
+        <aside className="rounded-3xl border border-[var(--cs-border)] bg-[var(--cs-surface)]/95 p-4 shadow-[0_16px_48px_rgba(76,29,149,0.12)] backdrop-blur">
           <div className="mb-4 flex items-center justify-between">
-            <h1 className="text-xl font-semibold text-zinc-900">Carousel Studio</h1>
+            <h1 className="text-xl font-semibold text-[var(--cs-text)]">
+              {sidebarMode === "imageLibrary" ? "Image Library" : "Carousel Studio"}
+            </h1>
           </div>
-
-          <div className="space-y-4">
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-zinc-700">
-                Describe your topic
-              </label>
-              <textarea
-                value={prompt}
-                onChange={(event) => setPrompt(event.target.value)}
-                className="h-24 w-full rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2 text-sm text-zinc-900 outline-none transition focus:border-[#7c3aed] focus:bg-white"
-                placeholder="How to find in-person networking events"
-              />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-zinc-700">
-                Number of slides
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={12}
-                value={requestedSlideCount}
-                onChange={(event) => {
-                  const value = Number(event.target.value);
-                  if (Number.isNaN(value)) return;
-                  setRequestedSlideCount(Math.min(12, Math.max(1, value)));
-                }}
-                className="w-full rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2 text-sm text-zinc-900 outline-none transition focus:border-[#7c3aed] focus:bg-white"
-              />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-zinc-700">
-                Social media handle
-              </label>
-              <div className="flex items-center rounded-xl border border-zinc-300 bg-zinc-50 px-3 focus-within:border-[#7c3aed] focus-within:bg-white">
-                <span className="mr-1 text-sm font-semibold text-zinc-500">@</span>
+          {sidebarMode === "imageLibrary" ? (
+            <div className="space-y-4">
+              <p className="text-xs text-[var(--cs-muted)]">
+                Select an image to replace the selected canvas image.
+              </p>
+              <div className="rounded-xl border border-[var(--cs-border)] bg-[var(--cs-surface-soft)] p-2 text-xs text-[var(--cs-muted)]">
+                {selectedImageTarget
+                  ? `Selected: Slide ${selectedImageTarget.slideIndex + 1}, image slot ${selectedImageTarget.slotIndex + 1}`
+                  : "No image selected"}
+              </div>
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-[var(--cs-text)]">Upload images</span>
                 <input
-                  value={socialHandleInput}
-                  onChange={(event) => setSocialHandleInput(event.target.value.replace(/^@+/, ""))}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter") return;
-                    event.preventDefault();
-                    setSocialHandle(socialHandleInput.trim());
-                    setStatus("Handle applied.");
-                    setError(null);
-                  }}
-                  placeholder="helloworld"
-                  className="w-full bg-transparent py-2 text-sm text-zinc-900 outline-none"
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={uploadLibraryImages}
+                  disabled={isUploadingImage}
+                  className="w-full rounded-xl border border-[var(--cs-border)] bg-[var(--cs-surface-soft)] px-3 py-2 text-sm text-[var(--cs-text)] file:mr-3 file:rounded-lg file:border-0 file:bg-[var(--cs-primary-soft)] file:px-3 file:py-1 file:text-xs file:font-semibold file:text-[var(--cs-primary-strong)]"
                 />
+              </label>
+              <div className="grid max-h-[420px] grid-cols-2 gap-2 overflow-auto pr-1">
+                {imageLibrary.map((imageUri) => {
+                  const canDeleteImage = uploadedImageLibrary.includes(imageUri);
+                  return (
+                    <div key={imageUri} className="group relative overflow-hidden rounded-xl">
+                      <button
+                        type="button"
+                        onClick={() => applyImageToSelection(imageUri)}
+                        disabled={!selectedImageTarget}
+                        className="block w-full overflow-hidden rounded-xl border border-[var(--cs-border)] bg-[var(--cs-surface-soft)] transition hover:border-[var(--cs-primary)]/50 disabled:opacity-40"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={imageUri} alt={imageUri} className="h-24 w-full object-cover" />
+                      </button>
+                      {canDeleteImage && (
+                        <button
+                          type="button"
+                          aria-label="Delete uploaded image"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void deleteUploadedImage(imageUri);
+                          }}
+                          className="absolute right-1.5 top-1.5 rounded-lg bg-white/95 px-2 py-1 text-[10px] font-semibold text-rose-600 opacity-0 shadow-sm transition hover:bg-rose-50 group-hover:opacity-100"
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                {!imageLibrary.length && (
+                  <p className="col-span-2 text-xs text-[var(--cs-muted)]">No images found in `/public/images`.</p>
+                )}
               </div>
             </div>
+          ) : (
+            <div className="space-y-4">
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-[var(--cs-text)]">
+                  Describe your topic
+                </label>
+                <textarea
+                  value={prompt}
+                  onChange={(event) => setPrompt(event.target.value)}
+                  className="h-24 w-full rounded-xl border border-[var(--cs-border)] bg-[var(--cs-surface-soft)] px-3 py-2 text-sm text-[var(--cs-text)] outline-none transition focus:border-[var(--cs-primary)] focus:bg-white focus:ring-2 focus:ring-[var(--cs-primary)]/15"
+                  placeholder="How to find in-person networking events"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-[var(--cs-text)]">
+                  Number of slides
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={12}
+                  value={requestedSlideCount}
+                  onChange={(event) => {
+                    const value = Number(event.target.value);
+                    if (Number.isNaN(value)) return;
+                    setRequestedSlideCount(Math.min(12, Math.max(1, value)));
+                  }}
+                  className="w-full rounded-xl border border-[var(--cs-border)] bg-[var(--cs-surface-soft)] px-3 py-2 text-sm text-[var(--cs-text)] outline-none transition focus:border-[var(--cs-primary)] focus:bg-white focus:ring-2 focus:ring-[var(--cs-primary)]/15"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-[var(--cs-text)]">
+                  Social media handle
+                </label>
+                <div className="flex items-center rounded-xl border border-[var(--cs-border)] bg-[var(--cs-surface-soft)] px-3 focus-within:border-[var(--cs-primary)] focus-within:bg-white focus-within:ring-2 focus-within:ring-[var(--cs-primary)]/15">
+                  <span className="mr-1 text-sm font-semibold text-[var(--cs-muted)]">@</span>
+                  <input
+                    value={socialHandleInput}
+                    onChange={(event) => setSocialHandleInput(event.target.value.replace(/^@+/, ""))}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter") return;
+                      event.preventDefault();
+                      setSocialHandle(socialHandleInput.trim());
+                      setStatus("Handle applied.");
+                      setError(null);
+                    }}
+                    placeholder="helloworld"
+                    className="w-full bg-transparent py-2 text-sm text-[var(--cs-text)] outline-none"
+                  />
+                </div>
+              </div>
 
-            <ThemeCarousel
-              templates={allTemplates}
-              selectedTemplateId={selectedTemplateId}
-              onSelect={setTemplateId}
-              onCreateNew={() => {
-                if (!selectedTemplate) return;
-                setThemeDraft({
-                  title: "Custom Theme",
-                  colors: [
-                    selectedTemplate.scene.colors[0],
-                    selectedTemplate.scene.colors[1],
-                    selectedTemplate.scene.colors[2],
-                  ],
-                  headingFont: selectedTemplate.scene.headingFont ?? "Fraunces",
-                  bodyFont: selectedTemplate.scene.bodyFont ?? "Canva Sans",
-                });
-                setActiveColorPicker(null);
-                setIsCreatingTheme(true);
-                setIsEditingTheme(true);
-              }}
-              onEdit={(templateId) => {
-                if (templateId !== selectedTemplateId) {
-                  setTemplateId(templateId);
-                }
-                setIsCreatingTheme(false);
-                setIsEditingTheme(true);
-              }}
-            />
+              <ThemeCarousel
+                templates={allTemplates}
+                selectedTemplateId={selectedTemplateId}
+                onSelect={setTemplateId}
+                onCreateNew={() => {
+                  if (!selectedTemplate) return;
+                  setEditingTemplateId(selectedTemplate.id);
+                  setThemeDraft({
+                    title: "Custom Theme",
+                    colors: [
+                      selectedTemplate.scene.colors[0],
+                      selectedTemplate.scene.colors[1],
+                      selectedTemplate.scene.colors[2],
+                    ],
+                    headingFont: selectedTemplate.scene.headingFont ?? "Fraunces",
+                    bodyFont: selectedTemplate.scene.bodyFont ?? "Canva Sans",
+                  });
+                  setActiveColorPicker(null);
+                  setIsCreatingTheme(true);
+                  setIsEditingTheme(true);
+                }}
+                onEdit={(templateId) => {
+                  setEditingTemplateId(templateId);
+                  setIsCreatingTheme(false);
+                  setIsEditingTheme(true);
+                }}
+              />
 
-            <button
-              onClick={() => {
-                setSocialHandle(socialHandleInput.trim());
-                layoutMutation.mutate();
-              }}
-              disabled={isLoadingAi}
-              className="w-full rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#9333ea] px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-70"
-            >
-              {layoutMutation.isPending ? "Generating..." : "Generate"}
-            </button>
-          </div>
+              <button
+                onClick={() => {
+                  setSocialHandle(socialHandleInput.trim());
+                  layoutMutation.mutate();
+                }}
+                disabled={isLoadingAi}
+                className="w-full rounded-xl bg-gradient-to-r from-[var(--cs-primary)] to-[var(--cs-primary-strong)] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_12px_24px_rgba(124,58,237,0.35)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-70"
+              >
+                {layoutMutation.isPending ? "Generating..." : "Generate"}
+              </button>
+            </div>
+          )}
         </aside>
 
         <section className="relative">
           <CesdkEditor
             slides={slides}
             activeSlideIndex={activeSlideIndex}
-            selectedTemplate={selectedTemplate}
+            selectedTemplate={canvasTemplate}
             onActiveSlideChange={handleActiveSlideChange}
             socialHandle={socialHandle}
+            availableImageUris={imageLibrary}
+            onImageSelectionChange={setSelectedImageTarget}
+            replaceImageRequest={replaceImageRequest}
           />
           <button
             onClick={goPrevious}
             disabled={activeSlideIndex === 0 || slideCount === 0}
-            className="absolute left-3 top-1/2 z-20 -translate-y-1/2 rounded-full border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold text-zinc-700 shadow-sm disabled:opacity-40"
+            className="absolute left-3 top-1/2 z-20 -translate-y-1/2 rounded-full border border-[var(--cs-border)] bg-white px-3 py-2 text-sm font-semibold text-[var(--cs-text)] shadow-md disabled:opacity-40"
           >
             ←
           </button>
           <button
             onClick={goNext}
             disabled={slideCount === 0 || activeSlideIndex >= slideCount - 1}
-            className="absolute right-3 top-1/2 z-20 -translate-y-1/2 rounded-full border border-zinc-300 bg-white px-3 py-2 text-sm font-semibold text-zinc-700 shadow-sm disabled:opacity-40"
+            className="absolute right-3 top-1/2 z-20 -translate-y-1/2 rounded-full border border-[var(--cs-border)] bg-white px-3 py-2 text-sm font-semibold text-[var(--cs-text)] shadow-md disabled:opacity-40"
           >
             →
           </button>
-          <div className="relative z-20 mt-3 flex items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2">
-            <p className="text-sm font-medium text-zinc-700">
+          <div className="relative z-20 mt-3 flex items-center justify-center rounded-xl border border-[var(--cs-border)] bg-[var(--cs-surface-soft)] px-3 py-2">
+            <p className="text-sm font-medium text-[var(--cs-text)]">
               Slide {slideCount ? activeSlideIndex + 1 : 0} / {slideCount}
             </p>
           </div>
           <div className="mt-3 flex gap-2">
             <button
               onClick={saveDraft}
-              className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50"
+              className="rounded-xl border border-[var(--cs-border)] bg-white px-3 py-2 text-xs font-semibold text-[var(--cs-text)] transition hover:bg-[var(--cs-surface-soft)]"
             >
               Save Draft
             </button>
             <button
               onClick={() => setIsDraftsOpen(true)}
-              className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50"
+              className="rounded-xl border border-[var(--cs-border)] bg-white px-3 py-2 text-xs font-semibold text-[var(--cs-text)] transition hover:bg-[var(--cs-surface-soft)]"
             >
               Load Drafts
             </button>
             <button
               onClick={overwriteActiveDraft}
               disabled={!activeDraftId}
-              className="rounded-xl border border-zinc-300 bg-white px-3 py-2 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-xl border border-[var(--cs-border)] bg-white px-3 py-2 text-xs font-semibold text-[var(--cs-text)] transition hover:bg-[var(--cs-surface-soft)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               Overwrite
             </button>
           </div>
           {selectedTemplate && (
-            <p className="mt-2 text-xs text-zinc-500">
-              Current template: <span className="font-medium text-zinc-700">{selectedTemplate.title}</span>
+            <p className="mt-2 text-xs text-[var(--cs-muted)]">
+              Current template: <span className="font-medium text-[var(--cs-text)]">{selectedTemplate.title}</span>
             </p>
           )}
-          {status && <p className="mt-2 text-xs text-zinc-600">{status}</p>}
+          {status && <p className="mt-2 text-xs text-[var(--cs-muted)]">{status}</p>}
           {error && <p className="mt-2 text-xs text-rose-600">{error}</p>}
         </section>
       </div>
@@ -694,7 +890,7 @@ export function StudioShell() {
         onOverwriteDraft={overwriteDraftById}
         onSaveNew={saveDraft}
       />
-      {isEditingTheme && themeDraft && selectedTemplate && (
+      {isEditingTheme && themeDraft && editingTemplate && (
         <div className="fixed inset-0 z-50">
           <button
             type="button"
@@ -703,6 +899,7 @@ export function StudioShell() {
               setIsEditingTheme(false);
               setActiveColorPicker(null);
               setIsCreatingTheme(false);
+              setEditingTemplateId(null);
             }}
             className="absolute inset-0 bg-black/20"
           />
@@ -724,6 +921,7 @@ export function StudioShell() {
                   setIsEditingTheme(false);
                   setActiveColorPicker(null);
                   setIsCreatingTheme(false);
+                  setEditingTemplateId(null);
                 }}
                 className="rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
               >
@@ -852,12 +1050,12 @@ export function StudioShell() {
                 onClick={saveTheme}
                 className="w-full rounded-xl bg-zinc-900 px-3 py-2 text-xs font-semibold text-white hover:opacity-95"
               >
-                {isSelectedCustomTheme && !isCreatingTheme ? "Save Changes" : "Save as New Theme"}
+                {isEditingCustomTheme && !isCreatingTheme ? "Save Changes" : "Save as New Theme"}
               </button>
-              {isSelectedCustomTheme && !isCreatingTheme && (
+              {isEditingCustomTheme && !isCreatingTheme && (
                 <button
                   type="button"
-                  onClick={deleteSelectedTheme}
+                  onClick={deleteEditingTheme}
                   className="w-full rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
                 >
                   Delete Custom Theme

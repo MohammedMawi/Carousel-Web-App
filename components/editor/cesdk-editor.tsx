@@ -31,6 +31,21 @@ type CesdkEditorProps = {
   selectedTemplate: StarterTemplate | null;
   onActiveSlideChange: (index: number) => void;
   socialHandle: string;
+  availableImageUris: string[];
+  onImageSelectionChange: (target: SelectedImageTarget | null) => void;
+  replaceImageRequest: ReplaceImageRequest | null;
+};
+
+type SelectedImageTarget = {
+  blockId: number;
+  slideIndex: number;
+  slotIndex: number;
+};
+
+type ReplaceImageRequest = {
+  requestId: number;
+  blockId: number;
+  imageUri: string;
 };
 
 type RgbaColor = { r: number; g: number; b: number; a: number };
@@ -41,6 +56,51 @@ type AbsoluteFrame = {
   w: number;
   h: number;
 };
+
+type FontAsset = {
+  regularUri: string;
+  boldUri?: string;
+};
+
+const FONT_ASSET_BY_NAME: Record<string, FontAsset> = {
+  Fraunces: {
+    regularUri:
+      "https://fonts.gstatic.com/s/fraunces/v38/6NUh8FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0K7iN7hzFUPJH58nib1603gg7S2nfgRYIcUByTCf7T.woff2",
+  },
+  Inter: {
+    regularUri: "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2",
+    boldUri: "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2",
+  },
+  Poppins: {
+    regularUri: "https://fonts.gstatic.com/s/poppins/v24/pxiEyp8kv8JHgFVrJJfecg.woff2",
+    boldUri: "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLCz7Z1xlFQ.woff2",
+  },
+  "DM Sans": {
+    regularUri: "https://fonts.gstatic.com/s/dmsans/v17/rP2Yp2ywxg089UriI5-g4vlH9VoD8Cmcqbu0-K4.woff2",
+    boldUri: "https://fonts.gstatic.com/s/dmsans/v17/rP2Yp2ywxg089UriI5-g4vlH9VoD8Cmcqbu0-K4.woff2",
+  },
+  Merriweather: {
+    regularUri:
+      "https://fonts.gstatic.com/s/merriweather/v33/u-4D0qyriQwlOrhSvowK_l5UcA6zuSYEqOzpPe3HOZJ5eX1WtLaQwmYiScCmDxhtNOKl8yDrOSAaFF31.woff2",
+  },
+  "Canva Sans": {
+    regularUri: "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2",
+    boldUri: "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2",
+  },
+};
+
+function pickRandomImageUri(imageUris: string[]) {
+  if (!imageUris.length) return null;
+  const randomIndex = Math.floor(Math.random() * imageUris.length);
+  return imageUris[randomIndex];
+}
+
+function resolveImageUri(imageUri: string) {
+  if (/^https?:\/\//i.test(imageUri)) return imageUri;
+  const normalizedPath = imageUri.startsWith("/") ? imageUri : `/${imageUri}`;
+  if (typeof window === "undefined") return normalizedPath;
+  return new URL(normalizedPath, window.location.origin).toString();
+}
 
 function hexToColor(hex: string): RgbaColor {
   const cleaned = hex.replace("#", "");
@@ -106,12 +166,104 @@ function appendImagePlaceholder(
   editor.engine.block.appendChild(page, imagePlaceholderLabel);
 }
 
+function appendImageBlock(
+  editor: CreativeEditorSDK,
+  page: number,
+  frame: AbsoluteFrame,
+  imageUri: string,
+): number {
+  const resolvedImageUri = resolveImageUri(imageUri);
+  const imageBlock = editor.engine.block.create("graphic");
+  editor.engine.block.setShape(imageBlock, editor.engine.block.createShape("rect"));
+  const imageFill = editor.engine.block.createFill("image");
+  editor.engine.block.setString(imageFill, "fill/image/imageFileURI", resolvedImageUri);
+  editor.engine.block.setFill(imageBlock, imageFill);
+  editor.engine.block.setPositionXMode(imageBlock, "Absolute");
+  editor.engine.block.setPositionYMode(imageBlock, "Absolute");
+  editor.engine.block.setPosition(imageBlock, frame.x, frame.y);
+  editor.engine.block.setWidth(imageBlock, frame.w);
+  editor.engine.block.setHeight(imageBlock, frame.h);
+  editor.engine.block.appendChild(page, imageBlock);
+  return imageBlock;
+}
+
+function appendRandomImageOrPlaceholder(
+  editor: CreativeEditorSDK,
+  page: number,
+  frame: AbsoluteFrame,
+  textColor: RgbaColor,
+  label: string,
+  imageUris: string[],
+): number | null {
+  const randomImageUri = pickRandomImageUri(imageUris);
+  if (!randomImageUri) {
+    appendImagePlaceholder(editor, page, frame, textColor, label);
+    return null;
+  }
+  try {
+    return appendImageBlock(editor, page, frame, randomImageUri);
+  } catch {
+    appendImagePlaceholder(editor, page, frame, textColor, label);
+    return null;
+  }
+}
+
+function applyTextFont(
+  editor: CreativeEditorSDK,
+  blockId: number,
+  requestedFontName: string,
+  weight: "normal" | "bold" = "normal",
+) {
+  const fontAsset = FONT_ASSET_BY_NAME[requestedFontName];
+  try {
+    if (fontAsset) {
+      const fontFileUri =
+        weight === "bold" ? (fontAsset.boldUri ?? fontAsset.regularUri) : fontAsset.regularUri;
+      const typefaceFonts: {
+        uri: string;
+        subFamily: string;
+        weight: "normal" | "bold";
+        style: "normal";
+      }[] = [
+        {
+          uri: fontAsset.regularUri,
+          subFamily: "Regular",
+          weight: "normal",
+          style: "normal",
+        },
+      ];
+      if (fontAsset.boldUri) {
+        typefaceFonts.push({
+          uri: fontAsset.boldUri,
+          subFamily: "Bold",
+          weight: "bold",
+          style: "normal",
+        });
+      }
+      editor.engine.block.setFont(blockId, fontFileUri, {
+        name: requestedFontName,
+        fonts: typefaceFonts,
+      });
+      return;
+    }
+    editor.engine.block.setTypeface(blockId, {
+      name: requestedFontName,
+      fonts: editor.engine.block.getTypeface(blockId).fonts,
+    });
+  } catch {
+    // Keep current/default typeface if requested font cannot be resolved by CE.SDK.
+  }
+}
+
 export function CesdkEditor({
   slides,
   activeSlideIndex,
   selectedTemplate,
   onActiveSlideChange,
   socialHandle,
+  availableImageUris,
+  onImageSelectionChange,
+  replaceImageRequest,
 }: CesdkEditorProps) {
   const [statusLabel, setStatusLabel] = useState("Loading editor...");
   const cesdkRef = useRef<CreativeEditorSDK | null>(null);
@@ -119,6 +271,10 @@ export function CesdkEditor({
   const isSceneHydratedRef = useRef(false);
   const renderChainRef = useRef<Promise<void>>(Promise.resolve());
   const latestRenderRequestRef = useRef(0);
+  const imageBlockMetaRef = useRef<Map<number, { slideIndex: number; slotIndex: number }>>(new Map());
+  const selectionUnsubscribeRef = useRef<null | (() => void)>(null);
+  const lastReplaceRequestRef = useRef<number | null>(null);
+  const availableImageUrisRef = useRef<string[]>(availableImageUris);
 
   const headingFont = useMemo(() => selectedTemplate?.scene.headingFont ?? "Fraunces", [selectedTemplate]);
   const bodyFont = useMemo(() => selectedTemplate?.scene.bodyFont ?? "Canva Sans", [selectedTemplate]);
@@ -140,6 +296,10 @@ export function CesdkEditor({
     setStatusLabel(`Error: ${err.message}`);
   }, []);
 
+  useEffect(() => {
+    availableImageUrisRef.current = availableImageUris;
+  }, [availableImageUris]);
+
   const initEditor = useCallback(async (cesdk: CreativeEditorSDK) => {
     cesdkRef.current = cesdk;
     await cesdk.addPlugin(new ColorPaletteAssetSource());
@@ -159,6 +319,36 @@ export function CesdkEditor({
       page: { width: 1080, height: 1350, unit: "Pixel" },
     });
     isSceneHydratedRef.current = false;
+    if (selectionUnsubscribeRef.current) {
+      selectionUnsubscribeRef.current();
+    }
+    selectionUnsubscribeRef.current = cesdk.engine.block.onSelectionChanged(() => {
+      const selected = cesdk.engine.block.findAllSelected();
+      if (selected.length !== 1) {
+        onImageSelectionChange(null);
+        return;
+      }
+      const blockId = selected[0];
+      const meta = imageBlockMetaRef.current.get(blockId);
+      if (!meta) {
+        onImageSelectionChange(null);
+        return;
+      }
+      onImageSelectionChange({
+        blockId,
+        slideIndex: meta.slideIndex,
+        slotIndex: meta.slotIndex,
+      });
+    });
+  }, [onImageSelectionChange]);
+
+  useEffect(() => {
+    return () => {
+      if (selectionUnsubscribeRef.current) {
+        selectionUnsubscribeRef.current();
+        selectionUnsubscribeRef.current = null;
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -199,6 +389,8 @@ export function CesdkEditor({
 
         const pages = editor.engine.scene.getPages();
         if (requestId !== latestRenderRequestRef.current) return;
+        imageBlockMetaRef.current.clear();
+        onImageSelectionChange(null);
         pages.forEach((page, index) => {
           if (requestId !== latestRenderRequestRef.current) return;
           const slide = slides[index];
@@ -235,30 +427,40 @@ export function CesdkEditor({
             if (layout.imageSlots?.length) {
               layout.imageSlots.forEach((slot, slotIndex) => {
                 const imageFrame = toAbsoluteFrame(slot, pageWidth, pageHeight);
-                appendImagePlaceholder(
+                const imageBlockId = appendRandomImageOrPlaceholder(
                   editor,
                   page,
                   imageFrame,
                   textColor,
                   `Image ${slotIndex + 1}`,
+                  availableImageUrisRef.current,
                 );
+                if (imageBlockId !== null) {
+                  imageBlockMetaRef.current.set(imageBlockId, { slideIndex: index, slotIndex });
+                }
               });
             } else if (layout.image) {
               const imageFrame = toAbsoluteFrame(layout.image, pageWidth, pageHeight);
-              appendImagePlaceholder(editor, page, imageFrame, textColor, "Image Placeholder");
+              const imageBlockId = appendRandomImageOrPlaceholder(
+                editor,
+                page,
+                imageFrame,
+                textColor,
+                "Image Placeholder",
+                availableImageUrisRef.current,
+              );
+              if (imageBlockId !== null) {
+                imageBlockMetaRef.current.set(imageBlockId, { slideIndex: index, slotIndex: 0 });
+              }
             }
           }
 
           const titleFrame = toAbsoluteFrame(layout.title, pageWidth, pageHeight);
           const title = editor.engine.block.create("text");
           editor.engine.block.setString(title, "text/text", slide.header);
+          applyTextFont(editor, title, headingFont, "bold");
           editor.engine.block.setColor(title, "fill/solid/color", textColor);
           editor.engine.block.setFloat(title, "text/fontSize", layout.supportsImage ? 54 : 68);
-          try {
-            editor.engine.block.setString(title, "text/fontFamily", headingFont);
-          } catch {
-            // If font family isn't available in CE.SDK, keep default.
-          }
           editor.engine.block.setEnum(title, "text/horizontalAlignment", layout.titleAlign ?? "Left");
           editor.engine.block.setPositionXMode(title, "Absolute");
           editor.engine.block.setPositionYMode(title, "Absolute");
@@ -270,14 +472,10 @@ export function CesdkEditor({
           const bodyFrame = toAbsoluteFrame(layout.body, pageWidth, pageHeight);
           const body = editor.engine.block.create("text");
           editor.engine.block.setString(body, "text/text", slide.body);
+          applyTextFont(editor, body, bodyFont);
           editor.engine.block.setColor(body, "fill/solid/color", textColor);
           editor.engine.block.setFloat(body, "text/fontSize", layout.supportsImage ? 36 : 42);
           editor.engine.block.setFloat(body, "text/lineHeight", 1.15);
-          try {
-            editor.engine.block.setString(body, "text/fontFamily", bodyFont);
-          } catch {
-            // If font family isn't available in CE.SDK, keep default.
-          }
           editor.engine.block.setEnum(body, "text/horizontalAlignment", layout.bodyAlign ?? "Left");
           editor.engine.block.setPositionXMode(body, "Absolute");
           editor.engine.block.setPositionYMode(body, "Absolute");
@@ -289,13 +487,9 @@ export function CesdkEditor({
           if (socialHandle.trim().length) {
             const footer = editor.engine.block.create("text");
             editor.engine.block.setString(footer, "text/text", `@${socialHandle.trim()}`);
+            applyTextFont(editor, footer, bodyFont);
             editor.engine.block.setColor(footer, "fill/solid/color", textColor);
             editor.engine.block.setFloat(footer, "text/fontSize", 28);
-            try {
-              editor.engine.block.setString(footer, "text/fontFamily", bodyFont);
-            } catch {
-              // If font family isn't available in CE.SDK, keep default.
-            }
             editor.engine.block.setPositionXMode(footer, "Absolute");
             editor.engine.block.setPositionYMode(footer, "Absolute");
             editor.engine.block.setPosition(footer, 72, pageHeight - 96);
@@ -336,7 +530,35 @@ export function CesdkEditor({
         // Keep queue alive if a prior render failed.
       })
       .then(renderSlides);
-  }, [selectedTemplate, slides, socialHandle, headingFont, bodyFont]);
+  }, [
+    selectedTemplate,
+    slides,
+    socialHandle,
+    headingFont,
+    bodyFont,
+    onImageSelectionChange,
+  ]);
+
+  useEffect(() => {
+    if (!replaceImageRequest) return;
+    if (lastReplaceRequestRef.current === replaceImageRequest.requestId) return;
+    lastReplaceRequestRef.current = replaceImageRequest.requestId;
+    const cesdk = cesdkRef.current;
+    if (!cesdk) return;
+    const imageMeta = imageBlockMetaRef.current.get(replaceImageRequest.blockId);
+    if (!imageMeta) return;
+    try {
+      const imageFill = cesdk.engine.block.createFill("image");
+      cesdk.engine.block.setString(
+        imageFill,
+        "fill/image/imageFileURI",
+        resolveImageUri(replaceImageRequest.imageUri),
+      );
+      cesdk.engine.block.setFill(replaceImageRequest.blockId, imageFill);
+    } catch {
+      // Keep the current image if replacement fails.
+    }
+  }, [replaceImageRequest]);
 
   useEffect(() => {
     const cesdk = cesdkRef.current;

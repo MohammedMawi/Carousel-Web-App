@@ -33,14 +33,14 @@ export function ThemeCarousel({
 
   return (
     <div className="relative">
-      <p className="mb-2 text-sm font-medium text-zinc-700">Theme</p>
+      <p className="mb-2 text-sm font-medium text-[var(--cs-text)]">Theme</p>
 
       <div className="grid grid-cols-[auto_1fr_auto] items-start gap-1">
         <button
           type="button"
           aria-label="Scroll themes left"
           onClick={() => scrollBy(-1)}
-          className="mt-12 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-600 shadow-sm hover:bg-zinc-50"
+          className="mt-12 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--cs-border)] bg-white text-[var(--cs-muted)] shadow-sm hover:bg-[var(--cs-surface-soft)]"
         >
           ‹
         </button>
@@ -54,12 +54,12 @@ export function ThemeCarousel({
             onClick={onCreateNew}
             className="group flex w-[104px] flex-shrink-0 snap-start flex-col gap-1.5 text-left transition hover:opacity-100"
           >
-            <div className="relative h-[132px] w-full overflow-hidden rounded-2xl border-2 border-[#E8DFAF] bg-[#EFE4B8] shadow-sm transition group-hover:border-[#E2D38B]">
+            <div className="relative h-[132px] w-full overflow-hidden rounded-2xl border-2 border-[var(--cs-border)] bg-[var(--cs-surface-soft)] shadow-sm transition group-hover:border-[var(--cs-primary)]/35">
               <div className="flex h-full items-center justify-center">
-                <span className="text-6xl font-light leading-none text-[#F2B71A]">+</span>
+                <span className="text-6xl font-light leading-none text-[var(--cs-primary)]">+</span>
               </div>
             </div>
-            <span className="line-clamp-1 px-0.5 text-center text-[11px] font-medium text-zinc-600">
+            <span className="line-clamp-1 px-0.5 text-center text-[11px] font-medium text-[var(--cs-muted)]">
               Create Theme
             </span>
           </button>
@@ -81,7 +81,7 @@ export function ThemeCarousel({
                     event.stopPropagation();
                     onEdit(template.id);
                   }}
-                  className="absolute right-1.5 top-1.5 z-10 rounded-md border border-zinc-200 bg-white/95 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700 opacity-0 shadow-sm transition group-hover:opacity-100 hover:bg-white"
+                  className="absolute right-1.5 top-1.5 z-10 rounded-md border border-[var(--cs-border)] bg-white/95 px-1.5 py-0.5 text-[10px] font-medium text-[var(--cs-text)] opacity-0 shadow-sm transition group-hover:opacity-100 hover:bg-white"
                 >
                   Edit
                 </button>
@@ -92,7 +92,9 @@ export function ThemeCarousel({
                 >
                 <div
                   className={`relative h-[132px] w-full overflow-hidden rounded-2xl border-2 shadow-sm transition ${
-                    active ? "border-[#7c3aed] ring-2 ring-[#7c3aed]/25" : "border-zinc-200 group-hover:border-zinc-300"
+                    active
+                      ? "border-[var(--cs-primary)] ring-2 ring-[var(--cs-primary)]/25"
+                      : "border-[var(--cs-border)] group-hover:border-[var(--cs-primary)]/30"
                   }`}
                   style={{ backgroundColor: bg }}
                 >
@@ -117,7 +119,7 @@ export function ThemeCarousel({
                 </div>
                 <span
                   className={`line-clamp-1 px-0.5 text-center text-[11px] font-medium ${
-                    active ? "text-[#7c3aed]" : "text-zinc-600"
+                    active ? "text-[var(--cs-primary)]" : "text-[var(--cs-muted)]"
                   }`}
                 >
                   {template.title}
@@ -132,7 +134,7 @@ export function ThemeCarousel({
           type="button"
           aria-label="Scroll themes right"
           onClick={() => scrollBy(1)}
-          className="mt-12 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-600 shadow-sm hover:bg-zinc-50"
+          className="mt-12 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--cs-border)] bg-white text-[var(--cs-muted)] shadow-sm hover:bg-[var(--cs-surface-soft)]"
         >
           ›
         </button>

@@ -38,6 +38,16 @@ export const SLIDE_LAYOUT_IDS: SlideLayoutId[] = [
   "two-image-compare-top",
 ];
 
+export const IMAGE_SLIDE_LAYOUT_IDS: SlideLayoutId[] = [
+  "split-image-left",
+  "split-image-right",
+  "image-top-title-center",
+  "image-left-text-right",
+  "text-left-image-right",
+  "image-small-top-center",
+  "two-image-compare-top",
+];
+
 export const SLIDE_LAYOUT_TEMPLATES: Record<SlideLayoutId, SlideLayoutTemplate> = {
   "title-body": {
     id: "title-body",
